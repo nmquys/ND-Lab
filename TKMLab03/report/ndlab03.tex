@@ -1,0 +1,413 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{fontspec}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{float}
+
+\setmainfont{Noto Serif}
+\setmonofont{DejaVu Sans Mono}[Scale=0.88]
+\setsansfont{Noto Sans}
+
+\definecolor{codecbg}{HTML}{F4F1EA}
+\definecolor{codecfr}{HTML}{3D5A40}
+\definecolor{linkc}{HTML}{1B4F72}
+\hypersetup{colorlinks=true,linkcolor=linkc,urlcolor=linkc}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codecbg},
+  frame=single,
+  rulecolor=\color{codecfr},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  tabsize=2
+}
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.7em}{}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{ND-Lab03 GreenMart}
+\rhead{22110179 -- Nguyen Minh Quy}
+\cfoot{\thepage}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\newcommand{\cli}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{center}
+{\Large\textbf{NETWORK DESIGN}}\\[0.4em]
+{\LARGE\textbf{ND-Lab03}}\\[0.3em]
+{\large GreenMart Retail Network}\\[0.2em]
+VLAN $\cdot$ 802.1Q Trunk $\cdot$ SVI Inter-VLAN $\cdot$ Router-on-a-Stick $\cdot$ Static / Floating Route\\[0.8em]
+Quy trình: \textbf{Predict $\rightarrow$ Build $\rightarrow$ Configure $\rightarrow$ Verify $\rightarrow$ Simulate $\rightarrow$ Failover $\rightarrow$ Explain}\\[1.2em]
+\begin{tabular}{@{}ll@{}}
+Sinh viên & Nguyen Minh Quy \\
+MSSV & 22110179 \\
+Môn học & Network Design \\
+Bài thực hành & ND-Lab03 -- VLAN Trunking, Inter-VLAN \& Static Routing \\
+Mô hình chấm bài & GreenMart (file Requirements) \\
+Mẫu kỹ thuật & Instruction Bước 8--9 (ROAS) và Bước 14 (MLS SVI) \\
+GitHub & \url{https://github.com/nmquys/ND-Lab03} \\
+\end{tabular}
+\end{center}
+
+\tableofcontents
+\newpage
+
+\section{Problem \& Topology}
+
+\subsection{Đề bài}
+Chuỗi siêu thị GreenMart có trụ sở (HQ) gồm ba bộ phận Bán hàng, Kho, Văn phòng và một chi nhánh gồm khu Bán hàng và Quầy thu ngân. Yêu cầu: tách mỗi bộ phận vào VLAN riêng; các VLAN liên lạc qua gateway; chi nhánh truy cập được toàn bộ HQ; mạng vẫn chạy khi WAN chính hỏng.
+
+Bài dùng mô hình \textbf{khác} bài mẫu EduNet nhưng cùng kiến thức. Toàn bộ địa chỉ lấy từ Requirements mục 1.2--1.5. CLI viết lại cho GreenMart, không sao chép file EduNet.
+
+Hai phương pháp Inter-VLAN trong cùng một topology:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{HQ:} switch Layer 3 Cisco 3560 (MLS1) định tuyến bằng SVI + \cli{ip routing} + routed port -- mẫu Instruction Bước 14.
+  \item \textbf{Branch:} router-on-a-stick trên R2 với VLAN 110/120/199 -- mẫu Instruction Bước 8--9.
+\end{itemize}
+
+\subsection{Topology tham chiếu}
+Hình dưới lấy từ file Requirements. Đường đỏ: trunk 802.1Q; xanh đậm: WAN chính; nét đứt: WAN dự phòng.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../report_assets/req_image1.png}
+\caption{Topology GreenMart -- 13 thiết bị, đúng port mapping.}
+\end{figure}
+
+\subsection{Dự đoán đường đi và TTL (Predict)}
+\begin{itemize}[leftmargin=1.4em]
+  \item PC-SA1 và PC-SA2 cùng VLAN 10: chuyển mạch qua trunk SW-A--MLS1, \textbf{không} qua định tuyến $\Rightarrow$ ping TTL $= 128$.
+  \item PC-SA1 (VLAN 10) $\rightarrow$ PC-WH1 (VLAN 20): phải qua MLS1 SVI $\Rightarrow$ TTL $= 127$.
+  \item PC-BS1 $\rightarrow$ PC-BC1: router-on-a-stick R2 $\Rightarrow$ TTL $= 127$.
+  \item PC-SA1 $\rightarrow$ PC-BC1: MLS1 $\rightarrow$ R1 $\rightarrow$ R2 (3 hop L3) $\Rightarrow$ TTL $= 125$.
+    Tracert: \cli{10.10.10.1} $\rightarrow$ \cli{172.31.0.2} $\rightarrow$ \cli{172.31.0.6} $\rightarrow$ đích.
+  \item PC-BC1 $\rightarrow$ PC-OF2: R2 $\rightarrow$ R1 $\rightarrow$ MLS1; đi qua \cli{172.31.0.5} và \cli{172.31.0.1}.
+  \item Khi shutdown R1 G0/1: hop 3 đổi thành \cli{172.31.0.10} (floating AD 10).
+\end{itemize}
+
+\subsection{Bảng VLAN / subnet}
+\begin{center}
+\small
+\begin{tabular}{cllll}
+\toprule
+VLAN & Tên & Mạng & Gateway & Inter-VLAN \\
+\midrule
+10 & SALES & 10.10.10.0/24 & 10.10.10.1 & MLS1 SVI \\
+20 & WAREHOUSE & 10.10.20.0/24 & 10.10.20.1 & MLS1 SVI \\
+30 & OFFICE & 10.10.30.0/24 & 10.10.30.1 & MLS1 SVI \\
+99 & MANAGEMENT & 10.10.99.0/24 & 10.10.99.1 & MLS1 SVI \\
+110 & BR-SALES & 10.20.110.0/24 & 10.20.110.1 & R2 G0/0.110 \\
+120 & BR-CASHIER & 10.20.120.0/24 & 10.20.120.1 & R2 G0/0.120 \\
+199 & BR-MGMT & 10.20.199.0/24 & 10.20.199.1 & R2 G0/0.199 \\
+999 & NATIVE & -- & -- & Native mọi trunk \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Liên kết L3: MLS1--R1 \cli{172.31.0.0/30} (.1 / .2); WAN chính \cli{172.31.0.4/30} (.5 / .6); WAN dự phòng \cli{172.31.0.8/30} (.9 / .10).
+
+\subsection{Port mapping PC}
+\begin{center}
+\small
+\begin{tabular}{lllll}
+\toprule
+PC & Cổng & VLAN & IP & Gateway \\
+\midrule
+PC-SA1 & SW-A Fa0/1 & 10 & 10.10.10.11 & 10.10.10.1 \\
+PC-WH1 & SW-A Fa0/9 & 20 & 10.10.20.11 & 10.10.20.1 \\
+PC-OF1 & SW-A Fa0/17 & 30 & 10.10.30.11 & 10.10.30.1 \\
+PC-OF2 & MLS1 Fa0/1 & 30 & 10.10.30.12 & 10.10.30.1 \\
+PC-SA2 & MLS1 Fa0/13 & 10 & 10.10.10.12 & 10.10.10.1 \\
+PC-BS1 & SW-B Fa0/1 & 110 & 10.20.110.11 & 10.20.110.1 \\
+PC-BS2 & SW-B Fa0/2 & 110 & 10.20.110.12 & 10.20.110.1 \\
+PC-BC1 & SW-B Fa0/11 & 120 & 10.20.120.11 & 10.20.120.1 \\
+SW-A SVI & VLAN 99 & 99 & 10.10.99.11 & 10.10.99.1 \\
+SW-B SVI & VLAN 199 & 199 & 10.20.199.11 & 10.20.199.1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Cáp Cross-Over: MLS1 G0/2--SW-A G0/1 và cả hai WAN R1--R2. Các liên kết còn lại Straight-Through.
+
+\section{Implementation}
+
+Thứ tự bắt buộc: L2 (VLAN, access, trunk, SVI quản lý) $\rightarrow$ L3 (SVI MLS1, ROAS R2, IP WAN) $\rightarrow$ routing.
+
+Mật khẩu Lab (giống Instruction): enable secret \cli{class}, console/vty \cli{cisco}.
+
+\subsection{L2 -- SW-A}
+Tạo đủ VLAN 10, 20, 30, 99, 999; gán access theo dải; trunk G0/1 native 999, allowed 10,20,30,99,999, \cli{nonegotiate}; Fa0/24 và G0/2 shutdown; SVI 99 + \cli{ip default-gateway 10.10.99.1}.
+
+2960 \textbf{không} có lệnh \cli{switchport trunk encapsulation} (chỉ 802.1Q).
+
+\subsection{L2/L3 -- MLS1}
+Điểm khác 2960: phải gõ \cli{switchport trunk encapsulation dot1q} \textbf{trước} \cli{switchport mode trunk}, nếu không IOS báo trunk encapsulation đang Auto.
+
+\begin{lstlisting}
+ip routing
+interface vlan 10
+ ip address 10.10.10.1 255.255.255.0
+ no shutdown
+interface gigabitethernet0/2
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30,99,999
+ switchport nonegotiate
+interface gigabitethernet0/1
+ no switchport
+ ip address 172.31.0.1 255.255.255.252
+ip route 0.0.0.0 0.0.0.0 172.31.0.2
+\end{lstlisting}
+
+Giải thích:
+\begin{itemize}[leftmargin=1.4em]
+  \item \cli{ip routing}: mặc định 3560 chỉ chuyển mạch. Thiếu lệnh này PC vẫn ping được gateway của mình (SVI trả lời như host) nhưng không sang VLAN khác.
+  \item SVI \cli{interface vlan 10}: gateway VLAN, không cần \cli{encapsulation} vì switch đã biết cổng thuộc VLAN nào. SVI up/up khi VLAN tồn tại \textbf{và} có cổng up đang chở VLAN đó (access hoặc trunk).
+  \item \cli{no switchport}: biến G0/1 thành routed port (Layer 3), \cli{Switchport: Disabled}. Gán IP /30 trực tiếp, không thuộc VLAN, không STP.
+\end{itemize}
+
+\subsection{L2 -- SW-B và ROAS trên R2}
+SW-B: VLAN 110, 120, 199, 999; Fa0/1--10 VLAN 110; Fa0/11--20 VLAN 120; trunk G0/1 allowed 110,120,199,999 native 999; SVI 199 + default-gateway 10.20.199.1.
+
+R2: cổng cha G0/0 không IP, \cli{no shutdown}; mỗi subinterface \cli{encapsulation} trước \cli{ip address}; native \cli{dot1Q 999 native}.
+
+\begin{lstlisting}
+interface gigabitethernet0/0.110
+ encapsulation dot1Q 110
+ ip address 10.20.110.1 255.255.255.0
+interface gigabitethernet0/0.999
+ encapsulation dot1Q 999 native
+\end{lstlisting}
+
+Nếu gõ IP trước encapsulation, IOS báo chỉ được cấu hình IP khi subinterface đã là 802.1Q.
+
+\subsection{Static / summary / floating}
+Không dùng route /24 riêng trên R1, R2 (Requirement 1.7).
+
+\begin{lstlisting}
+! MLS1
+ip route 0.0.0.0 0.0.0.0 172.31.0.2
+! R1
+ip route 10.10.0.0 255.255.0.0 172.31.0.1
+ip route 10.20.0.0 255.255.0.0 172.31.0.6
+ip route 10.20.0.0 255.255.0.0 172.31.0.10 10
+! R2
+ip route 10.10.0.0 255.255.0.0 172.31.0.5
+ip route 10.10.0.0 255.255.0.0 172.31.0.9 10
+\end{lstlisting}
+
+AD mặc định của static là 1. Floating AD 10 chỉ được \textbf{cài} vào bảng định tuyến khi route AD 1 biến mất (WAN chính down, next-hop không còn reachable).
+
+\subsection{So sánh hai phương pháp Inter-VLAN}
+\begin{center}
+\small
+\begin{tabular}{p{3.2cm}p{5.4cm}p{5.4cm}}
+\toprule
+Tiêu chí & Router-on-a-stick (R2) & SVI trên MLS1 \\
+\midrule
+Gateway & Subinterface + encapsulation & \cli{interface vlan X} \\
+Hiệu năng & Mọi VLAN chia một trunk, CPU router & Định tuyến trong switch \\
+Chi phí & Rẻ & Cần 3560 \\
+Điểm lỗi đơn & R2 và sợi trunk R2--SW-B & MLS1 \\
+Phù hợp & Chi nhánh nhỏ & Trụ sở nhiều VLAN \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Verification}
+
+Cột Actual điền sau khi chạy Packet Tracer (dán configs trong thư mục \cli{configs/}). Expected tính theo số hop Layer 3.
+
+\begin{center}
+\footnotesize
+\begin{longtable}{p{0.7cm}p{5.2cm}p{5.8cm}p{2.4cm}}
+\toprule
+ID & Test & Expected & Actual \\
+\midrule
+\endhead
+T01 & PC-SA1 ipconfig & 10.10.10.11/24 gw 10.10.10.1 & PT \\
+T02 & PC-SA1 ping PC-SA2 & Reply, TTL=128 (cùng VLAN) & PT \\
+T03 & PC-OF1 ping PC-OF2 & Reply (VLAN 30 qua trunk) & PT \\
+T04 & PC-SA1 ping PC-WH1 & Reply, TTL=127 & PT \\
+T05 & SW-A show interfaces trunk & G0/1 on, 802.1q, native 999 & PT \\
+T06 & MLS1 show ip route & 4C SVI + C 172.31.0.0/30 + S* 0.0.0.0/0 & PT \\
+T07 & PC-BS1 ping PC-BC1 & Reply, TTL=127 & PT \\
+T08 & R1 show ip route static & 10.10.0.0/16 và 10.20.0.0/16 AD 1 & PT \\
+T09 & PC-SA1 ping PC-BC1 & Reply, TTL=125 & PT \\
+T10 & PC-SA1 tracert PC-BC1 & 10.10.10.1 $\rightarrow$ 172.31.0.2 $\rightarrow$ 172.31.0.6 $\rightarrow$ đích & PT \\
+T11 & PC-BC1 tracert PC-OF2 & qua 172.31.0.5 và 172.31.0.1 & PT \\
+T12 & Ping SVI quản lý & PC-BS2$\to$10.10.99.11; PC-SA1$\to$10.20.199.11 & PT \\
+T13 & Shutdown R1 G0/1 & Floating [10/0] trên R1 và R2 & PT \\
+T14 & Tracert sau sự cố & Hop 3 = 172.31.0.10 & PT \\
+T15 & No shutdown & Route AD 1 quay lại & PT \\
+T16 & Simulation PC-BS1$\to$PC-BC1 & Tag 110 đi, tag 120 về trên trunk & PT \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+TTL: mỗi thiết bị Layer 3 (MLS1, R1, R2) giảm 1. Switch L2 không giảm TTL.
+
+\subsection{Lệnh show bắt buộc}
+\begin{itemize}[leftmargin=1.4em]
+  \item \cli{show vlan brief} / \cli{show interfaces fa0/1 switchport}: access đúng VLAN, mode static access.
+  \item \cli{show interfaces trunk}: Mode on, 802.1q, native 999, allowed khớp HQ hoặc Branch.
+  \item MLS1 \cli{show interfaces g0/1 switchport}: Switchport Disabled.
+  \item \cli{show ip route} / \cli{show run | include ip route}: C/L/S, AD, summary, gateway of last resort; floating chưa cài khi WAN chính up.
+\end{itemize}
+
+Kết quả minh họa MLS1 (IOS 12.2 trên PT có thể không có dòng L):
+\begin{lstlisting}
+MLS1# show ip route
+Gateway of last resort is 172.31.0.2 to network 0.0.0.0
+     10.0.0.0/8 is variably subnetted
+C       10.10.10.0/24 is directly connected, Vlan10
+C       10.10.20.0/24 is directly connected, Vlan20
+C       10.10.30.0/24 is directly connected, Vlan30
+C       10.10.99.0/24 is directly connected, Vlan99
+     172.31.0.0/30 is subnetted
+C       172.31.0.0 is directly connected, GigabitEthernet0/1
+S*   0.0.0.0/0 [1/0] via 172.31.0.2
+\end{lstlisting}
+
+\section{Failover}
+
+Trước sự cố: R1 \cli{S 10.20.0.0/16 [1/0] via 172.31.0.6}; R2 \cli{S 10.10.0.0/16 [1/0] via 172.31.0.5}. Floating nằm trong running-config nhưng không trong bảng định tuyến.
+
+Shutdown R1 G0/1: connected 172.31.0.4/30 mất; next-hop 172.31.0.6 không còn; IOS cài floating \cli{[10/0] via 172.31.0.10} (R1) và \cli{[10/0] via 172.31.0.9} (R2). Tracert PC-SA1$\to$PC-BC1: hop 3 = 172.31.0.10.
+
+\cli{no shutdown}: AD 1 trở lại. Floating rút khỏi bảng (vẫn còn trong config).
+
+Cả hai đầu phải có floating; nếu chỉ R1 có, chiều về HQ vẫn cố đi WAN chính $\Rightarrow$ failover một chiều.
+
+\section{Problem Solving}
+
+Mỗi tình huống: Prediction $\rightarrow$ giả thuyết $\rightarrow$ CLI $\rightarrow$ Root cause $\rightarrow$ Fix $\rightarrow$ Evidence.
+
+\subsection{2.1 VLAN thiếu trên một switch}
+\textbf{Prediction:} PC-OF1 không ping PC-OF2 dù cùng VLAN 30; trunk vẫn trunking.\\
+\textbf{Giả thuyết:} (1) VLAN 30 chưa tạo trên MLS1; (2) cổng PC-OF2 sai VLAN.\\
+\textbf{CLI:} MLS1 \cli{show vlan brief}; \cli{show interfaces trunk} -- dòng ``Vlans allowed and active in management domain'' \textbf{không} có 30 dù allowed list có 30.\\
+\textbf{Root cause:} Không VTP; VLAN phải tạo trên mọi switch. Allowed khác active.\\
+\textbf{Fix:} \cli{vlan 30} / \cli{name OFFICE} trên MLS1. Retest T03.
+
+\subsection{2.2 Native VLAN mismatch}
+\textbf{Prediction:} SW-B native 999, R2 \cli{dot1Q 1 native} $\Rightarrow$ CDP-4-NATIVE\_VLAN\_MISMATCH. Untagged hai đầu vào VLAN khác nhau. VLAN 110/120 tagged thường vẫn chạy; native/management có thể lệch.\\
+\textbf{Fix:} \cli{encapsulation dot1Q 999 native} khớp \cli{switchport trunk native vlan 999}.
+
+\subsection{2.3 Allowed VLAN thiếu}
+\textbf{Prediction:} SW-B \cli{allowed vlan 110,199,999} (thiếu 120). PC-BC1 (120) mất liên VLAN và HQ; PC-BS1/BS2 (110) vẫn trong chi nhánh; SVI 199 vẫn quản trị được từ 110.\\
+\textbf{Fix:} \cli{switchport trunk allowed vlan add 120} -- không gõ lại cả danh sách (lệnh không có \cli{add} sẽ \textbf{thay thế} và có thể xóa VLAN đang chạy).
+
+\subsection{2.4 Sai thứ tự subinterface}
+\textbf{Prediction:} IP trước encapsulation $\Rightarrow$ thông báo IEEE 802.1Q/ISL. Subinterface không có IP hợp lệ.\\
+\textbf{Fix:} \cli{encapsulation dot1Q 120} rồi gán lại IP. \cli{show ip interface brief}: G0/0.120 up/up.
+
+\subsection{2.5 Quên ip routing}
+\textbf{Prediction:} SVI up/up; ping gateway OK; ping VLAN khác timeout.\\
+\textbf{CLI:} \cli{show ip route} không có C cho các SVI (hoặc chỉ connected của routed port); \cli{show run | include ip routing} trống.\\
+\textbf{Root cause:} SVI trả lời ARP/ICMP như host; không chuyển gói giữa VLAN.\\
+\textbf{Fix:} \cli{ip routing}.
+
+\subsection{2.6 SVI down/down}
+Điều kiện SVI up/up: (1) VLAN tồn tại; (2) \cli{no shutdown} SVI; (3) ít nhất một cổng up thuộc VLAN (access hoặc trunk allowed).\\
+VLAN 20 chỉ có PC trên SW-A: nếu trunk MLS1--SW-A down hoặc không allowed 20, Vlan20 down/down.\\
+\textbf{Fix:} tạo VLAN, allowed 20, \cli{no shutdown}.
+
+\subsection{2.7 Routed port vs switchport}
+\textbf{Prediction:} Quên \cli{no switchport} $\Rightarrow$ không gán IP được / IP không có tác dụng.\\
+Access/trunk: Layer 2. SVI: IP trên VLAN. Routed port: IP trên cổng vật lý, Switchport Disabled.\\
+\textbf{Fix:} \cli{no switchport} rồi \cli{ip address 172.31.0.1 255.255.255.252}.
+
+\subsection{2.8 Thiếu đường về}
+\textbf{Prediction:} R1 có 10.20.0.0/16, R2 chưa có 10.10.0.0/16. PC-SA1 ping PC-BC1: gói tới R2 rồi R2 không biết đường về HQ. Simulation: ICMP echo tới đích, reply dừng/blackhole; PC thấy Request timed out (không unreachable từ gateway HQ).\\
+\textbf{Fix:} summary + floating trên R2.
+
+\subsection{2.9 Summary và longest prefix}
+R1: \cli{10.10.0.0/16 via 172.31.0.1} và connected \cli{172.31.0.4/30}, \cli{172.31.0.8/30}.\\
+Gói 10.10.30.12 khớp /16 $\rightarrow$ MLS1. Gói 172.31.0.6 khớp /30 connected G0/1, \textbf{dài hơn} /16 nên không bị summary ``nuốt''. Connected luôn thắng prefix ngắn hơn.
+
+\subsection{2.10 Floating không bao giờ dùng}
+Nếu WAN đặt trong 10.10.255.0/30, shutdown G0/1 nhưng next-hop 10.10.255.6 vẫn ``reachable'' nhờ đệ quy 10.10.0.0/16 $\rightarrow$ MLS1. Route AD 1 không rút; gói loop, TTL exceeded.\\
+\textbf{Sửa:} (1) đưa WAN ra ngoài summary (đúng đề: 172.31.0.x); (2) fully specified route / next-hop không nằm trong summary.
+
+\subsection{2.11 Failover một chiều}
+Chỉ R1 có floating: đi HQ$\to$Branch qua backup, về vẫn qua G0/1 đang down $\Rightarrow$ ping fail / tracert đứt chiều về.\\
+\textbf{Fix:} floating đối xứng trên R2.
+
+\subsection{2.12 AD floating = 1}
+Hai static cùng prefix cùng AD: IOS có thể cài cả hai (ECMP) hoặc giữ dòng cũ -- \textbf{không} phải failover. Khi WAN chính down, ``backup'' đã là peer chứ không phải dự phòng.\\
+\textbf{Fix:} AD backup $>$ 1, đề bài dùng 10.
+
+\subsection{2.13 Default-gateway sai trên SW-B}
+SW-B \cli{ip default-gateway 10.20.110.1}: PC VLAN 199 ping SVI được (cùng LAN). PC HQ ping 10.20.199.11: gói tới SVI nhưng switch L2 không định tuyến reply về HQ nếu default-gateway không phải 10.20.199.1 (subinterface quản trị).\\
+\textbf{Fix:} \cli{ip default-gateway 10.20.199.1}.
+
+\subsection{2.14 Lỗi kép}
+PC-WH1 cắm Fa0/5 (VLAN 10) + R2 thiếu G0/0.120.\\
+Cây 6 bước: (1) ipconfig PC-WH1; (2) \cli{show interfaces fa0/5 switchport} trên SW-A; (3) ping gateway 10.10.20.1 fail; (4) chuyển cổng Fa0/9; (5) PC-BC1 ping gateway 10.20.120.1 fail $\rightarrow$ \cli{show ip interface brief} R2 thiếu .120; (6) thêm subinterface. Sửa từng lỗi, retest T04 rồi T07/T09.
+
+\subsection{2.15 Giới hạn floating static}
+Chèn switch giữa R1--R2 rồi rút cáp phía R2: G0/1 R1 vẫn up (link tới switch giữa). Route chính không rút vì next-hop vẫn ``connected''. Floating không phát hiện đứt giữa đường.\\
+Thực tế: IP SLA / BFD hoặc routing động (OSPF) với hello/dead.
+
+\section{Interview Questions}
+
+\textbf{Q01.} VLAN tách broadcast domain của mạng phẳng; mỗi VLAN $\approx$ một subnet Layer 3.\\
+\textbf{Q02.} Access: một VLAN, untagged. Trunk: nhiều VLAN, tagged 802.1Q. Routed port: L3 trên cổng vật lý. SVI: L3 trên VLAN.\\
+\textbf{Q03.} 802.1Q chèn tag 4 byte (TPID 0x8100 + TCI). VLAN ID 12 bit $\Rightarrow$ 4094 VLAN dùng được (1--4094, 0/4095 reserved).\\
+\textbf{Q04.} Native VLAN: khung không tag trên trunk. Để native = 1 dễ double-tagging (kẻ tấn công gắn tag ngoài = native, tag trong = VLAN đích). Đổi native 999, không dùng cho user.\\
+\textbf{Q05.} DTP thương lượng trunk. \cli{mode access} + \cli{nonegotiate} tắt thương lượng, giảm rủi ro trunk giả.\\
+\textbf{Q06.} Không VTP thì vlan database local. Thiếu VLAN $\Rightarrow$ allowed nhưng không active. VTP tiện nhưng domain/password sai có thể xóa VLAN.\\
+\textbf{Q07.} \cli{allowed vlan A,B} thay thế toàn bộ danh sách. \cli{allowed vlan add} chỉ thêm. Lỗi hay gặp: gõ thiếu \cli{add} làm mất VLAN đang chạy.\\
+\textbf{Q08.} Switch L2 không định tuyến. SVI chỉ để quản trị; gói từ VLAN khác tới SVI cần default-gateway (MLS1/R2) để có đường về.\\
+\textbf{Q09.} ROAS rẻ, cổ chai một trunk, CPU router. SVI nhanh, đắt, điểm lỗi MLS. HQ dùng SVI, chi nhánh dùng ROAS.\\
+\textbf{Q10.} Subinterface phải biết VLAN trước khi nhận IP; nếu không IOS từ chối.\\
+\textbf{Q11.} PC-SA1 ping PC-WH1: IP không đổi; MAC đích đổi thành MAC SVI VLAN 10 rồi MAC SVI VLAN 20 khi ra; TTL 128$\to$127 tại MLS1.\\
+\textbf{Q12.} Ping đầu thường timeout vì ARP (PC$\to$gateway và MLS giữa VLAN). PT mô phỏng ARP chậm.\\
+\textbf{Q13.} VLAN tồn tại, SVI no shutdown, có cổng up chở VLAN.\\
+\textbf{Q14.} \cli{ip route prefix mask \{next-hop | exit-if\} [AD]}. \cli{[1/0]} = AD 1, metric 0.\\
+\textbf{Q15.} Next-hop (Ethernet nên dùng), exit-interface (Ethernet có thể recursive ARP), fully specified cả hai. Lab này dùng next-hop.\\
+\textbf{Q16.} Summary gộp prefix. 10.20.110.0/24, 120.0/24, 199.0/24: chặt nhất theo bit chung không nuốt dải lạ; đề bài chấp nhận \cli{10.20.0.0/16} vì không có mạng 10.20.x khác.\\
+\textbf{Q17.} Default 0.0.0.0/0 khớp mọi đích không cụ thể hơn. MLS1 chỉ có một lối ra R1 $\Rightarrow$ default đủ, không cần liệt kê 10.20.0.0/16.\\
+\textbf{Q18.} Khớp prefix dài nhất. Ví dụ 172.31.0.6 khớp /30 connected, không đi 10.10.0.0/16.\\
+\textbf{Q19.} AD = độ tin cậy nguồn (static 1, eBGP 20, OSPF 110). Floating: cùng prefix, AD lớn hơn, chỉ cài khi AD nhỏ mất.\\
+\textbf{Q20.} Cài khi route tốt hơn biến mất. Không phát hiện khi interface vẫn up nhưng đường giữa đứt (2.15).\\
+\textbf{Q21.} Ping = echo + reply. Thiếu route về $\Rightarrow$ một chiều, PC timeout.\\
+\textbf{Q22.} Unreachable: thiết bị L3 trên đường biết không có route, gửi ICMP. Timed out: gói/reply mất, không có ICMP về.\\
+\textbf{Q23.} Static đơn giản, không CPU hello, không tự thích ứng topology phức tạp. GreenMart nên OSPF khi thêm site / nhiều WAN.\\
+\textbf{Q24.} (1) \cli{ipconfig} PC; (2) ping gw; (3) \cli{show interfaces switchport}; (4) \cli{show vlan brief}; (5) \cli{show interfaces trunk} -- từ host lên L2 trước khi nghi route.\\
+\textbf{Q25.} HQ: VLAN 40 trên MLS1+SW-A, SVI 10.10.40.1, allowed trunk thêm 40, access phone. R1/R2 \textbf{không} phải sửa summary 10.10.0.0/16 (đã bao 10.10.40.0). MLS1 default vẫn đủ.
+
+\subsection{Mini CLI Interpretation}
+(a) Trunk SW-B chỉ allowed 110,199,999 $\Rightarrow$ PC-BC1 (VLAN 120) mất kết nối liên VLAN/HQ; PC-BS1/BS2 còn trong 110.\\
+(b) \cli{S 10.10.0.0 [10/0] via 172.31.0.9}: đang \textbf{failover} (AD 10, next-hop WAN dự phòng), không phải bình thường (phải là [1/0] via 172.31.0.5).\\
+(c) Sửa:
+\begin{lstlisting}
+SW-B(config)# interface g0/1
+SW-B(config-if)# switchport trunk allowed vlan add 120
+R1(config)# interface g0/1
+R1(config-if)# no shutdown
+\end{lstlisting}
+Chứng minh: \cli{show interfaces trunk} có 120; \cli{show ip route static} trên R2: \cli{[1/0] via 172.31.0.5}; ping PC-BC1.
+
+\section{Conclusion}
+
+HQ dùng SVI trên MLS1 (mẫu Instruction Bước 14) phù hợp campus nhiều VLAN. Chi nhánh dùng router-on-a-stick (Bước 8--9) đủ cho hai VLAN user + VLAN quản trị. Summary /16 giảm số lệnh; floating AD 10 cho failover khi cổng WAN down, nhưng không phát hiện đứt giữa đường -- đó là giới hạn static so với OSPF/IP SLA.
+
+Nộp: PDF, file \cli{.pkt} (dựng theo \cli{configs/Cabling.txt} và dán CLI), thư mục \cli{configs/}, README, GitHub \url{https://github.com/nmquys/ND-Lab03}.
+
+\end{document}
