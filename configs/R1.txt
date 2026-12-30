@@ -1,0 +1,85 @@
+! MediCare - R1 | 22110179 Nguyen Minh Quy
+enable
+configure terminal
+hostname R1
+no ip domain-lookup
+enable secret class
+service password-encryption
+banner motd #MediCare R1 - Authorized access only#
+line console 0
+ password cisco
+ login
+ logging synchronous
+ exit
+line vty 0 4
+ password cisco
+ login
+ exit
+interface g0/0
+ description TRUNK-TO-SW1
+ no shutdown
+ exit
+interface g0/0.10
+ encapsulation dot1Q 10
+ ip address 172.20.10.1 255.255.255.128
+ exit
+interface g0/0.20
+ encapsulation dot1Q 20
+ ip address 172.20.20.1 255.255.255.192
+ exit
+interface g0/0.30
+ encapsulation dot1Q 30
+ ip address 172.20.30.1 255.255.255.240
+ exit
+interface g0/0.99
+ encapsulation dot1Q 99
+ ip address 172.20.99.1 255.255.255.240
+ exit
+interface g0/0.999
+ encapsulation dot1Q 999 native
+ exit
+interface g0/1
+ description TO-R2-1G
+ ip address 10.1.12.1 255.255.255.252
+ no shutdown
+ exit
+interface g0/2
+ description TO-R3-100M
+ bandwidth 100000
+ ip address 10.1.13.1 255.255.255.252
+ no shutdown
+ exit
+router ospf 10
+ router-id 1.1.1.1
+ auto-cost reference-bandwidth 1000
+ network 172.20.10.0 0.0.0.127 area 0
+ network 172.20.20.0 0.0.0.63 area 0
+ network 172.20.30.0 0.0.0.15 area 0
+ network 172.20.99.0 0.0.0.15 area 0
+ network 10.1.12.0 0.0.0.3 area 0
+ network 10.1.13.0 0.0.0.3 area 0
+ passive-interface g0/0.10
+ passive-interface g0/0.20
+ passive-interface g0/0.30
+ passive-interface g0/0.99
+ exit
+ip dhcp excluded-address 172.20.10.1 172.20.10.10
+ip dhcp excluded-address 172.20.20.1 172.20.20.10
+ip dhcp excluded-address 172.21.1.1 172.21.1.20
+ip dhcp pool RECEPTION
+ network 172.20.10.0 255.255.255.128
+ default-router 172.20.10.1
+ dns-server 172.20.30.10
+ exit
+ip dhcp pool DOCTORS
+ network 172.20.20.0 255.255.255.192
+ default-router 172.20.20.1
+ dns-server 172.20.30.10
+ exit
+ip dhcp pool CLINIC-A
+ network 172.21.1.0 255.255.255.0
+ default-router 172.21.1.1
+ dns-server 172.20.30.10
+ exit
+end
+copy running-config startup-config

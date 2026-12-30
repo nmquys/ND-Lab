@@ -1,0 +1,6 @@
+! R2 - Giai doan A (RIPv2). Dan TRUOC phan router ospf; go bang 'no router rip' o giai doan C
+router rip
+ version 2
+ no auto-summary
+ network 10.0.0.0
+ exit

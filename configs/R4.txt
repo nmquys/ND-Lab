@@ -1,0 +1,48 @@
+! MediCare - R4 | 22110179 Nguyen Minh Quy
+enable
+configure terminal
+hostname R4
+no ip domain-lookup
+enable secret class
+service password-encryption
+banner motd #MediCare R4 - Authorized access only#
+line console 0
+ password cisco
+ login
+ logging synchronous
+ exit
+line vty 0 4
+ password cisco
+ login
+ exit
+interface g0/0
+ description LAN-CLINIC-B
+ ip address 172.22.1.1 255.255.255.0
+ no shutdown
+ exit
+interface g0/1
+ description TO-R2
+ ip address 10.1.24.2 255.255.255.252
+ no shutdown
+ exit
+interface g0/2
+ description TO-R3
+ ip address 10.1.34.2 255.255.255.252
+ no shutdown
+ exit
+router ospf 10
+ router-id 4.4.4.4
+ auto-cost reference-bandwidth 1000
+ network 172.22.1.0 0.0.0.255 area 0
+ network 10.1.24.0 0.0.0.3 area 0
+ network 10.1.34.0 0.0.0.3 area 0
+ passive-interface g0/0
+ exit
+ip dhcp excluded-address 172.22.1.1 172.22.1.20
+ip dhcp pool CLINIC-B
+ network 172.22.1.0 255.255.255.0
+ default-router 172.22.1.1
+ dns-server 172.20.30.10
+ exit
+end
+copy running-config startup-config

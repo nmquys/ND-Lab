@@ -1,0 +1,30 @@
+! MediCare - ISP | 22110179 Nguyen Minh Quy
+enable
+configure terminal
+hostname ISP
+no ip domain-lookup
+enable secret class
+service password-encryption
+banner motd #MediCare ISP - Authorized access only#
+line console 0
+ password cisco
+ login
+ logging synchronous
+ exit
+line vty 0 4
+ password cisco
+ login
+ exit
+interface g0/0
+ description TO-R2
+ ip address 203.0.113.9 255.255.255.252
+ no shutdown
+ exit
+interface g0/1
+ description INTERNET-LAN
+ ip address 192.0.2.1 255.255.255.0
+ no shutdown
+ exit
+ip route 198.51.100.16 255.255.255.240 203.0.113.10
+end
+copy running-config startup-config

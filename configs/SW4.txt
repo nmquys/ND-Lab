@@ -1,0 +1,28 @@
+! MediCare - SW4 | 22110179 Nguyen Minh Quy
+enable
+configure terminal
+hostname SW4
+no ip domain-lookup
+enable secret class
+service password-encryption
+banner motd #MediCare SW4 - Authorized access only#
+line console 0
+ password cisco
+ login
+ logging synchronous
+ exit
+line vty 0 4
+ password cisco
+ login
+ exit
+interface range fa0/1 - 24
+ switchport mode access
+ spanning-tree portfast
+ exit
+interface vlan 1
+ ip address 172.22.1.2 255.255.255.0
+ no shutdown
+ exit
+ip default-gateway 172.22.1.1
+end
+copy running-config startup-config

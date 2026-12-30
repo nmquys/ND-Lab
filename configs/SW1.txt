@@ -1,0 +1,66 @@
+! MediCare - SW1 | 22110179 Nguyen Minh Quy
+enable
+configure terminal
+hostname SW1
+no ip domain-lookup
+enable secret class
+service password-encryption
+banner motd #MediCare SW1 - Authorized access only#
+line console 0
+ password cisco
+ login
+ logging synchronous
+ exit
+line vty 0 4
+ password cisco
+ login
+ exit
+vlan 10
+ name RECEPTION
+ exit
+vlan 20
+ name DOCTORS
+ exit
+vlan 30
+ name SERVERS
+ exit
+vlan 99
+ name MANAGEMENT
+ exit
+vlan 999
+ name NATIVE
+ exit
+interface range fa0/1 - 8
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+ exit
+interface range fa0/9 - 16
+ switchport mode access
+ switchport access vlan 20
+ spanning-tree portfast
+ exit
+interface range fa0/17 - 20
+ switchport mode access
+ switchport access vlan 30
+ spanning-tree portfast
+ exit
+interface range fa0/21 - 24
+ shutdown
+ exit
+interface g0/2
+ shutdown
+ exit
+interface g0/1
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30,99,999
+ switchport nonegotiate
+ exit
+interface vlan 99
+ ip address 172.20.99.11 255.255.255.240
+ no shutdown
+ exit
+ip default-gateway 172.20.99.1
+end
+copy running-config startup-config
